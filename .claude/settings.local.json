@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python:*)",
+      "Bash(pkill -f \"python countdown.py\")",
+      "Bash(pip install:*)",
+      "Bash(pyinstaller --onefile --windowed --name CountDown countdown.py)"
+    ]
+  }
+}
