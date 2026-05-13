@@ -13,16 +13,31 @@ class CountdownApp:
         self.root.attributes('-topmost', True)
         self.root.attributes('-alpha', 0.9)
         self.root.overrideredirect(True)
-        self.root.geometry('130x50')
+        self.base_width = 130
+        self.base_height = 50
+        self.base_font_size = 17
+        self.warning_scale = 5
+        self.menu_bg = '#333'
+        self.menu_fg = 'white'
+        self.menu_active_bg = '#555'
+        self.root.geometry(f'{self.base_width}x{self.base_height}')
 
         self.total_seconds = 600
         self.warning_seconds = 30
         self.remaining = self.total_seconds
         self.is_running = True
         self.flash_mode = 'always'
+        self.flash_mode_var = tk.StringVar(value=self.flash_mode)
+        self.visual_size_mode = 'enlarge'
+        self.visual_size_var = tk.StringVar(value=self.visual_size_mode)
+        self.enlarged_position_mode = 'original'
+        self.enlarged_position_var = tk.StringVar(value=self.enlarged_position_mode)
         self.flash_state = False
+        self.trigger_flash_ticks = 0
         self.last_second = 0
         self.in_warning = False
+        self.is_enlarged = False
+        self.normal_position = None
 
         self._create_ui()
         self._bind_events()
@@ -36,33 +51,76 @@ class CountdownApp:
         self.drag_y = 0
         self.is_dragging = False
 
-        self.timer_label = tk.Label(self.frame, text='00:00:00', font=('Consolas', 17),
+        self.timer_label = tk.Label(self.frame, text='00:00:00', font=('Consolas', self.base_font_size),
                                      bg='#2b2b2b', fg='white', cursor='fleur')
         self.timer_label.pack(fill='both', expand=True)
 
         self._create_context_menu()
 
     def _create_context_menu(self):
-        self.context_menu = tk.Menu(self.root, tearoff=0, bg='#333', fg='white', bd=0, font=('Arial', 10))
+        self.context_menu = tk.Menu(self.root, tearoff=0, bg=self.menu_bg, fg=self.menu_fg,
+                                    activebackground=self.menu_active_bg, activeforeground=self.menu_fg,
+                                    bd=0, font=('Arial', 10))
 
         self.context_menu.add_command(label='设置倒计时时长...', command=self._set_countdown_time)
         self.context_menu.add_command(label='设置高亮提示...', command=self._set_warning_time)
 
-        self.flash_menu = tk.Menu(self.context_menu, tearoff=0, bg='#333', fg='white', bd=0, font=('Arial', 10))
-        self.flash_menu.add_command(label='√ 每秒闪烁', command=lambda: self._set_flash_mode('always'))
-        self.flash_menu.add_command(label='√ 触发时闪烁', command=lambda: self._set_flash_mode('once'))
+        self.flash_menu = tk.Menu(self.context_menu, tearoff=0, bg=self.menu_bg, fg=self.menu_fg,
+                                  activebackground=self.menu_active_bg, activeforeground=self.menu_fg,
+                                  bd=0, font=('Arial', 10))
+        self.flash_menu.add_radiobutton(label='每秒闪烁', variable=self.flash_mode_var,
+                                        value='always', command=lambda: self._set_flash_mode('always'),
+                                        **self._radio_menu_style())
+        self.flash_menu.add_radiobutton(label='触发时闪烁', variable=self.flash_mode_var,
+                                        value='once', command=lambda: self._set_flash_mode('once'),
+                                        **self._radio_menu_style())
+        self.flash_menu.add_separator()
+        self.flash_menu.add_radiobutton(label='正常大小', variable=self.visual_size_var,
+                                        value='normal', command=self._set_visual_size_mode,
+                                        **self._radio_menu_style())
+        self.flash_menu.add_radiobutton(label='视觉增大', variable=self.visual_size_var,
+                                        value='enlarge', command=self._set_visual_size_mode,
+                                        **self._radio_menu_style())
+        self.flash_menu.add_separator()
+        for label, mode in [('原位置', 'original'), ('居中', 'center'), ('左上', 'top_left'),
+                            ('右上', 'top_right'), ('左下', 'bottom_left'), ('右下', 'bottom_right')]:
+            self.flash_menu.add_radiobutton(label=label, variable=self.enlarged_position_var,
+                                            value=mode, command=self._set_enlarged_position_mode,
+                                            **self._radio_menu_style())
         self.context_menu.add_cascade(label='高亮闪烁模式', menu=self.flash_menu)
 
         self.context_menu.add_separator()
         self.context_menu.add_command(label='重置', command=self._reset)
         self.context_menu.add_command(label='退出', command=self.root.destroy)
 
+    def _radio_menu_style(self):
+        return {
+            'background': self.menu_bg,
+            'foreground': self.menu_fg,
+            'activebackground': self.menu_active_bg,
+            'activeforeground': self.menu_fg,
+            'selectcolor': self.menu_fg,
+        }
+
     def _update_flash_menu_checkmarks(self):
-        for i, (label, mode) in enumerate([('√ 每秒闪烁', 'always'), ('√ 触发时闪烁', 'once')]):
-            self.flash_menu.entryconfig(i, label=('√' if self.flash_mode == mode else '  ') + label[1:])
+        self.flash_mode_var.set(self.flash_mode)
+        self.visual_size_var.set(self.visual_size_mode)
+        self.enlarged_position_var.set(self.enlarged_position_mode)
 
     def _set_flash_mode(self, mode):
         self.flash_mode = mode
+        self.flash_mode_var.set(mode)
+        self.trigger_flash_ticks = 4 if self.in_warning and mode == 'once' else 0
+        self._update_flash_menu_checkmarks()
+
+    def _set_visual_size_mode(self):
+        self.visual_size_mode = self.visual_size_var.get()
+        self._update_display()
+
+    def _set_enlarged_position_mode(self):
+        self.enlarged_position_mode = self.enlarged_position_var.get()
+        if self.is_enlarged:
+            self._apply_visual_size(True, force=True)
         self._update_flash_menu_checkmarks()
 
     def _bind_events(self):
@@ -91,6 +149,46 @@ class CountdownApp:
                 self.root.attributes('-alpha', 0.9)
             else:
                 self.root.attributes('-alpha', 0.4)
+
+    def _apply_visual_size(self, should_enlarge, force=False):
+        if self.is_enlarged == should_enlarge and not force:
+            return
+
+        scale = self.warning_scale if should_enlarge else 1
+        width = self.base_width * scale
+        height = self.base_height * scale
+        x, y = self._window_position(width, height, should_enlarge)
+        self.root.geometry(f'{width}x{height}+{x}+{y}')
+        self.is_enlarged = should_enlarge
+        if not should_enlarge:
+            self.normal_position = None
+
+    def _window_position(self, width, height, should_enlarge):
+        if not should_enlarge:
+            return self.normal_position or (self.root.winfo_x(), self.root.winfo_y())
+
+        if not self.is_enlarged:
+            self.normal_position = (self.root.winfo_x(), self.root.winfo_y())
+
+        if self.enlarged_position_mode == 'original':
+            return self.normal_position or (self.root.winfo_x(), self.root.winfo_y())
+
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        positions = {
+            'center': ((screen_width - width) // 2, (screen_height - height) // 2),
+            'top_left': (0, 0),
+            'top_right': (screen_width - width, 0),
+            'bottom_left': (0, screen_height - height),
+            'bottom_right': (screen_width - width, screen_height - height),
+        }
+        x, y = positions.get(self.enlarged_position_mode,
+                             self.normal_position or (self.root.winfo_x(), self.root.winfo_y()))
+        return max(0, x), max(0, y)
+
+    def _timer_font(self):
+        scale = self.warning_scale if self.is_enlarged else 1
+        return ('Consolas', self.base_font_size * scale)
 
     def _start_drag(self, e):
         self.drag_x = e.x_root - self.root.winfo_x()
@@ -216,23 +314,26 @@ class CountdownApp:
                           self.remaining > 0 and
                           self.warning_seconds > 0)
 
+        if in_warning_zone and not self.in_warning and self.flash_mode == 'once':
+            self.trigger_flash_ticks = 4
+        elif not in_warning_zone:
+            self.trigger_flash_ticks = 0
+
         self.in_warning = in_warning_zone
+        self._apply_visual_size(in_warning_zone and self.visual_size_mode == 'enlarge')
 
         if self.remaining == 0:
-            self.timer_label.config(text=time_str, fg='#ff4444', font=('Consolas', 17))
+            self.timer_label.config(text=time_str, fg='#ff4444', font=self._timer_font())
             self.root.attributes('-alpha', 0.9)
         elif in_warning_zone:
             self.root.attributes('-alpha', 0.9)
-            if self.flash_mode == 'always':
+            if self.flash_mode == 'always' or self.trigger_flash_ticks > 0:
                 self._flash_window()
             else:
-                if self.flash_state:
-                    self._flash_window()
-                else:
-                    self.root.attributes('-alpha', 0.9)
-            self.timer_label.config(text=time_str, fg='#ff4444', font=('Consolas', 17))
+                self.root.attributes('-alpha', 0.9)
+            self.timer_label.config(text=time_str, fg='#ff4444', font=self._timer_font())
         else:
-            self.timer_label.config(text=time_str, fg='white', font=('Consolas', 17))
+            self.timer_label.config(text=time_str, fg='white', font=self._timer_font())
 
     def _tick(self):
         if self.is_running and self.remaining > 0:
@@ -247,6 +348,8 @@ class CountdownApp:
         if self.in_warning and self.remaining > 0:
             self.flash_state = not self.flash_state
             self._update_display()
+            if self.flash_mode == 'once' and self.trigger_flash_ticks > 0:
+                self.trigger_flash_ticks -= 1
         self.root.after(500, self._flash_tick)
 
     def _start_timer(self):

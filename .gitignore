@@ -1,0 +1,7 @@
+.env
+.claude/settings.local.json
+memory/
+__pycache__/
+*.py[cod]
+build/
+*.spec
