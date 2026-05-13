@@ -1,6 +1,6 @@
 # CountDown
 
-一个 Windows 桌面倒计时浮窗工具，基于 Python Tkinter 实现。
+一个 Windows 桌面倒计时小工具，基于 Python Tkinter 实现。
 
 ## 功能
 
